@@ -1,0 +1,81 @@
+name: CD — Android Build (EAS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Perfil de build do EAS"
+        required: true
+        default: "preview"
+        type: choice
+        options:
+          - preview
+          - production
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Pre-Build Quality Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript check
+        run: npm run typecheck
+
+      - name: Run Jest with coverage gate
+        run: npm run test:ci
+
+  build-android:
+    name: Trigger EAS Android Build
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Set up EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Trigger EAS Build
+        run: >-
+          eas build
+          --platform android
+          --profile ${{ github.event.inputs.profile || 'preview' }}
+          --non-interactive
+          --no-wait
+
+      - name: Publish CD summary
+        run: |
+          echo "### Continuous Delivery — FocusMode" >> $GITHUB_STEP_SUMMARY
+          echo "- **Plataforma:** Android" >> $GITHUB_STEP_SUMMARY
+          echo "- **Perfil:** \`${{ github.event.inputs.profile || 'preview' }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status:** Build enfileirado na nuvem do Expo (acompanhe em https://expo.dev)." >> $GITHUB_STEP_SUMMARY
