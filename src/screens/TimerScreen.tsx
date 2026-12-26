@@ -1,191 +1,31 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import type { SQLiteDatabase } from "expo-sqlite";
-import type { Category, FocusMethod, Task } from "../types/models";
-import { createFocusSession } from "../database/repositories/sessionRepo";
-import { formatTime, getRemainingSeconds } from "../utils/timer";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { Category, Task } from "../types/models";
+import { PRESETS, useTimer } from "../context/TimerContext";
+import { formatTime } from "../utils/timer";
 
 interface TimerScreenProps {
-  db: SQLiteDatabase;
   categories: Category[];
   tasks: Task[];
-  onSessionSaved: () => Promise<void>;
 }
 
-interface PresetOption {
-  label: string;
-  minutes: number;
-  method: FocusMethod;
-}
+export function TimerScreen({ categories, tasks }: TimerScreenProps) {
+  const {
+    selectedPreset,
+    remainingSeconds,
+    elapsedSeconds,
+    isRunning,
+    isSaving,
+    selectedCategoryId,
+    selectedTaskId,
+    setSelectedCategoryId,
+    setSelectedTaskId,
+    selectPreset,
+    startOrPause,
+    reset,
+    finishEarly,
+  } = useTimer();
 
-const PRESETS: PresetOption[] = [
-  { label: "Pomodoro 25m", minutes: 25, method: "pomodoro" },
-  { label: "Deep 50m", minutes: 50, method: "custom" },
-  { label: "Rápido 5m", minutes: 5, method: "custom" },
-];
-
-export function TimerScreen({
-  db,
-  categories,
-  tasks,
-  onSessionSaved,
-}: TimerScreenProps) {
-  const [selectedPreset, setSelectedPreset] = useState<PresetOption>(PRESETS[0]);
-  const [remainingSeconds, setRemainingSeconds] = useState(
-    PRESETS[0].minutes * 60
-  );
-  const [isRunning, setIsRunning] = useState(false);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
-    categories[0]?.id ?? null
-  );
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
-
-  const targetEndMsRef = useRef<number | null>(null);
-  const sessionStartIsoRef = useRef<string | null>(null);
-  const isSavingRef = useRef(false);
-
-  const plannedSeconds = selectedPreset.minutes * 60;
-  const elapsedSeconds = Math.max(0, plannedSeconds - remainingSeconds);
   const pendingTasks = tasks.filter((t) => t.is_completed === 0);
-
-  useEffect(() => {
-    if (selectedCategoryId === null && categories.length > 0) {
-      setSelectedCategoryId(categories[0].id);
-    }
-  }, [categories, selectedCategoryId]);
-
-  const persistSession = async (
-    durationSeconds: number,
-    completedFullCycle: boolean
-  ) => {
-    if (isSavingRef.current || durationSeconds <= 0) {
-      return;
-    }
-
-    isSavingRef.current = true;
-    try {
-      const endedAt = new Date().toISOString();
-      const startedAt =
-        sessionStartIsoRef.current ??
-        new Date(Date.now() - durationSeconds * 1000).toISOString();
-
-      await createFocusSession(db, {
-        method: selectedPreset.method,
-        category_id: selectedCategoryId,
-        task_id: selectedTaskId,
-        duration_seconds: durationSeconds,
-        planned_seconds: plannedSeconds,
-        completed_full_cycle: completedFullCycle,
-        started_at: startedAt,
-        ended_at: endedAt,
-      });
-
-      await onSessionSaved();
-    } catch (error) {
-      console.error("Erro ao salvar sessão:", error);
-      Alert.alert("Erro", "Não foi possível salvar a sessão no banco.");
-    } finally {
-      sessionStartIsoRef.current = null;
-      targetEndMsRef.current = null;
-      isSavingRef.current = false;
-    }
-  };
-
-  useEffect(() => {
-    if (!isRunning) {
-      return;
-    }
-
-    const intervalId = setInterval(() => {
-      if (targetEndMsRef.current === null) {
-        return;
-      }
-
-      const nextRemaining = getRemainingSeconds(
-        Date.now(),
-        targetEndMsRef.current
-      );
-      setRemainingSeconds(nextRemaining);
-
-      if (nextRemaining <= 0) {
-        clearInterval(intervalId);
-        setIsRunning(false);
-        void persistSession(plannedSeconds, true).then(() => {
-          setRemainingSeconds(plannedSeconds);
-          Alert.alert(
-            "Ciclo concluído!",
-            `Sessão de ${selectedPreset.minutes} minutos salva no histórico.`
-          );
-        });
-      }
-    }, 500);
-
-    return () => clearInterval(intervalId);
-  }, [isRunning, plannedSeconds, selectedPreset.minutes]);
-
-  const handleSelectPreset = (preset: PresetOption) => {
-    if (isRunning) {
-      return;
-    }
-    setSelectedPreset(preset);
-    setRemainingSeconds(preset.minutes * 60);
-    sessionStartIsoRef.current = null;
-    targetEndMsRef.current = null;
-  };
-
-  const handleStartOrPause = () => {
-    if (isRunning) {
-      if (targetEndMsRef.current !== null) {
-        setRemainingSeconds(
-          getRemainingSeconds(Date.now(), targetEndMsRef.current)
-        );
-      }
-      targetEndMsRef.current = null;
-      setIsRunning(false);
-      return;
-    }
-
-    if (sessionStartIsoRef.current === null) {
-      sessionStartIsoRef.current = new Date().toISOString();
-    }
-    targetEndMsRef.current = Date.now() + remainingSeconds * 1000;
-    setIsRunning(true);
-  };
-
-  const handleReset = () => {
-    setIsRunning(false);
-    targetEndMsRef.current = null;
-    sessionStartIsoRef.current = null;
-    setRemainingSeconds(plannedSeconds);
-  };
-
-  const handleFinishEarly = async () => {
-    setIsRunning(false);
-    const currentRemaining =
-      targetEndMsRef.current !== null
-        ? getRemainingSeconds(Date.now(), targetEndMsRef.current)
-        : remainingSeconds;
-    const realElapsed = Math.max(0, plannedSeconds - currentRemaining);
-
-    if (realElapsed < 5) {
-      Alert.alert(
-        "Sessão muito curta",
-        "Foque pelo menos 5 segundos antes de salvar."
-      );
-      return;
-    }
-
-    await persistSession(realElapsed, false);
-    setRemainingSeconds(plannedSeconds);
-    Alert.alert("Sessão salva", "Seu tempo parcial foi registrado no histórico.");
-  };
 
   return (
     <ScrollView
@@ -200,12 +40,12 @@ export function TimerScreen({
           return (
             <Pressable
               key={preset.label}
-              disabled={isRunning}
-              onPress={() => handleSelectPreset(preset)}
+              disabled={isRunning || isSaving}
+              onPress={() => selectPreset(preset)}
               style={[
                 styles.chip,
                 active && styles.chipActive,
-                isRunning && styles.chipDisabled,
+                (isRunning || isSaving) && styles.chipDisabled,
               ]}
             >
               <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -228,10 +68,12 @@ export function TimerScreen({
 
         <View style={styles.controlsRow}>
           <Pressable
-            onPress={handleStartOrPause}
+            disabled={isSaving}
+            onPress={startOrPause}
             style={[
               styles.primaryButton,
               isRunning && styles.pauseButton,
+              isSaving && styles.buttonDisabled,
             ]}
           >
             <Text style={styles.primaryButtonText}>
@@ -245,10 +87,20 @@ export function TimerScreen({
 
           {elapsedSeconds > 0 && (
             <>
-              <Pressable onPress={handleFinishEarly} style={styles.saveButton}>
-                <Text style={styles.secondaryButtonText}>Salvar</Text>
+              <Pressable
+                disabled={isSaving}
+                onPress={() => void finishEarly()}
+                style={[styles.saveButton, isSaving && styles.buttonDisabled]}
+              >
+                <Text style={styles.secondaryButtonText}>
+                  {isSaving ? "Salvando..." : "Salvar"}
+                </Text>
               </Pressable>
-              <Pressable onPress={handleReset} style={styles.resetButton}>
+              <Pressable
+                disabled={isSaving}
+                onPress={reset}
+                style={[styles.resetButton, isSaving && styles.buttonDisabled]}
+              >
                 <Text style={styles.secondaryButtonText}>Resetar</Text>
               </Pressable>
             </>
@@ -266,7 +118,10 @@ export function TimerScreen({
               onPress={() => setSelectedCategoryId(category.id)}
               style={[
                 styles.chip,
-                active && { borderColor: category.color, backgroundColor: "#1F2937" },
+                active && {
+                  borderColor: category.color,
+                  backgroundColor: "#1F2937",
+                },
               ]}
             >
               <View
@@ -292,9 +147,7 @@ export function TimerScreen({
             return (
               <Pressable
                 key={task.id}
-                onPress={() =>
-                  setSelectedTaskId(active ? null : task.id)
-                }
+                onPress={() => setSelectedTaskId(active ? null : task.id)}
                 style={[styles.taskOption, active && styles.taskOptionActive]}
               >
                 <Text style={styles.taskOptionTitle}>{task.title}</Text>
@@ -368,6 +221,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   pauseButton: { backgroundColor: "#F59E0B" },
+  buttonDisabled: { opacity: 0.6 },
   primaryButtonText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
   saveButton: {
     backgroundColor: "#10B981",

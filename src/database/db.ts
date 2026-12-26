@@ -4,6 +4,7 @@ export async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
   const db = await SQLite.openDatabaseAsync("focusmode.db");
 
   await db.execAsync(`
+    PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
 
     CREATE TABLE IF NOT EXISTS categories (
@@ -39,6 +40,12 @@ export async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
       FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL,
       FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL
     );
+
+    CREATE INDEX IF NOT EXISTS idx_focus_sessions_started_at
+      ON focus_sessions(started_at);
+
+    CREATE INDEX IF NOT EXISTS idx_tasks_scope_completed
+      ON tasks(scope, is_completed);
 
     INSERT OR IGNORE INTO categories (name, color) VALUES
       ('Faculdade', '#3B82F6'),

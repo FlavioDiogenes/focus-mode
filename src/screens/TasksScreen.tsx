@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -50,6 +50,21 @@ export function TasksScreen({
   const [categoryId, setCategoryId] = useState<number | null>(
     categories[0]?.id ?? null
   );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (categories.length === 0) {
+      if (categoryId !== null) {
+        setCategoryId(null);
+      }
+      return;
+    }
+
+    const exists = categories.some((c) => c.id === categoryId);
+    if (!exists) {
+      setCategoryId(categories[0].id);
+    }
+  }, [categories, categoryId]);
 
   const filteredTasks = tasks.filter((task) => task.scope === scope);
   const pendingMinutes = filteredTasks
@@ -57,33 +72,70 @@ export function TasksScreen({
     .reduce((sum, task) => sum + task.estimated_minutes, 0);
 
   const handleAddTask = async () => {
+    if (isSubmitting) {
+      return;
+    }
+
     const trimmed = title.trim();
     if (!trimmed) {
       Alert.alert("Campo obrigatório", "Digite o nome da tarefa.");
       return;
     }
 
-    await createTask(db, {
-      title: trimmed,
-      scope,
-      target_date: getTodayIsoDate(),
-      priority,
-      estimated_minutes: estimatedMinutes,
-      category_id: categoryId,
-    });
+    setIsSubmitting(true);
+    try {
+      await createTask(db, {
+        title: trimmed,
+        scope,
+        target_date: getTodayIsoDate(),
+        priority,
+        estimated_minutes: estimatedMinutes,
+        category_id: categoryId,
+      });
 
-    setTitle("");
-    await onTasksChanged();
+      setTitle("");
+      await onTasksChanged();
+    } catch (err) {
+      console.error("Erro ao criar tarefa:", err);
+      Alert.alert("Erro", "Não foi possível salvar a tarefa.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleToggle = async (task: Task) => {
-    await toggleTaskCompletion(db, task.id, task.is_completed === 0);
-    await onTasksChanged();
+    try {
+      await toggleTaskCompletion(db, task.id, task.is_completed === 0);
+      await onTasksChanged();
+    } catch (err) {
+      console.error("Erro ao atualizar tarefa:", err);
+      Alert.alert("Erro", "Não foi possível atualizar o status da tarefa.");
+    }
   };
 
-  const handleDelete = async (taskId: number) => {
-    await deleteTask(db, taskId);
-    await onTasksChanged();
+  const confirmDelete = (task: Task) => {
+    Alert.alert(
+      "Excluir tarefa",
+      `Deseja realmente excluir "${task.title}"?`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Excluir",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              try {
+                await deleteTask(db, task.id);
+                await onTasksChanged();
+              } catch (err) {
+                console.error("Erro ao excluir tarefa:", err);
+                Alert.alert("Erro", "Não foi possível excluir a tarefa.");
+              }
+            })();
+          },
+        },
+      ]
+    );
   };
 
   const getCategory = (id: number | null) =>
@@ -195,8 +247,14 @@ export function TasksScreen({
           })}
         </View>
 
-        <Pressable onPress={handleAddTask} style={styles.addButton}>
-          <Text style={styles.addButtonText}>Adicionar Tarefa</Text>
+        <Pressable
+          disabled={isSubmitting}
+          onPress={() => void handleAddTask()}
+          style={[styles.addButton, isSubmitting && { opacity: 0.6 }]}
+        >
+          <Text style={styles.addButtonText}>
+            {isSubmitting ? "Adicionando..." : "Adicionar Tarefa"}
+          </Text>
         </Pressable>
       </View>
 
@@ -240,7 +298,7 @@ export function TasksScreen({
                 </View>
 
                 <Pressable
-                  onPress={() => handleDelete(task.id)}
+                  onPress={() => confirmDelete(task)}
                   style={styles.deleteButton}
                 >
                   <Text style={styles.deleteButtonText}>✕</Text>

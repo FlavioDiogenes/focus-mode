@@ -1,21 +1,29 @@
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import type { Category, FocusSession } from "../types/models";
+import type { Category, FocusSession, Task } from "../types/models";
 import { formatDurationMinutes } from "../utils/date";
 import { formatTime } from "../utils/timer";
 
 interface HistoryScreenProps {
   sessions: FocusSession[];
   categories: Category[];
+  tasks: Task[];
   todayTotalSeconds: number;
+  todaySessionCount: number;
+  totalSessionCount: number;
 }
 
 export function HistoryScreen({
   sessions,
   categories,
+  tasks,
   todayTotalSeconds,
+  todaySessionCount,
+  totalSessionCount,
 }: HistoryScreenProps) {
   const getCategory = (id: number | null) =>
     categories.find((c) => c.id === id);
+
+  const getTask = (id: number | null) => tasks.find((t) => t.id === id);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -25,7 +33,7 @@ export function HistoryScreen({
           {formatDurationMinutes(todayTotalSeconds)}
         </Text>
         <Text style={styles.heroSub}>
-          {sessions.length} sessão(ões) registrada(s) no histórico
+          {todaySessionCount} sessão(ões) hoje • {totalSessionCount} no histórico
         </Text>
       </View>
 
@@ -39,6 +47,7 @@ export function HistoryScreen({
         <View style={styles.list}>
           {sessions.map((session) => {
             const cat = getCategory(session.category_id);
+            const linkedTask = getTask(session.task_id);
             const dateLabel = new Date(session.started_at).toLocaleString([], {
               day: "2-digit",
               month: "2-digit",
@@ -63,6 +72,11 @@ export function HistoryScreen({
                       <Text style={styles.completedBadge}>Ciclo completo</Text>
                     )}
                   </View>
+                  {linkedTask && (
+                    <Text style={styles.taskLabel} numberOfLines={1}>
+                      Tarefa: {linkedTask.title}
+                    </Text>
+                  )}
                   <Text style={styles.sessionMeta}>
                     {session.method.toUpperCase()} • {dateLabel}
                   </Text>
@@ -120,7 +134,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#2A2F3A",
   },
-  sessionLeft: { flex: 1 },
+  sessionLeft: { flex: 1, paddingRight: 10 },
   badgeRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   categoryName: { color: "#F3F4F6", fontSize: 15, fontWeight: "600" },
@@ -133,6 +147,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 6,
   },
+  taskLabel: { color: "#D1D5DB", fontSize: 13, marginTop: 4 },
   sessionMeta: { color: "#9CA3AF", fontSize: 12, marginTop: 4 },
   durationText: {
     color: "#FFFFFF",
