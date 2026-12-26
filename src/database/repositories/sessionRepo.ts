@@ -44,3 +44,36 @@ export async function getTotalFocusSecondsByDate(
   );
   return row?.total ?? 0;
 }
+
+export async function getTotalFocusSecondsByRange(
+  db: SQLiteDatabase,
+  startIso: string,
+  endIso: string
+): Promise<number> {
+  const row = await db.getFirstAsync<{ total: number | null }>(
+    "SELECT SUM(duration_seconds) AS total FROM focus_sessions WHERE started_at >= ? AND started_at < ?",
+    [startIso, endIso]
+  );
+  return row?.total ?? 0;
+}
+
+export async function getSessionCountByRange(
+  db: SQLiteDatabase,
+  startIso: string,
+  endIso: string
+): Promise<number> {
+  const row = await db.getFirstAsync<{ count: number | null }>(
+    "SELECT COUNT(*) AS count FROM focus_sessions WHERE started_at >= ? AND started_at < ?",
+    [startIso, endIso]
+  );
+  return row?.count ?? 0;
+}
+
+export async function getTotalSessionCount(
+  db: SQLiteDatabase
+): Promise<number> {
+  const row = await db.getFirstAsync<{ count: number | null }>(
+    "SELECT COUNT(*) AS count FROM focus_sessions"
+  );
+  return row?.count ?? 0;
+}

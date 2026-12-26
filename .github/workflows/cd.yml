@@ -65,11 +65,22 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Resolve EAS build profile
+        id: profile
+        run: |
+          if [ -n "${{ github.event.inputs.profile }}" ]; then
+            echo "value=${{ github.event.inputs.profile }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "value=production" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=preview" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Trigger EAS Build
         run: >-
           eas build
           --platform android
-          --profile ${{ github.event.inputs.profile || 'preview' }}
+          --profile ${{ steps.profile.outputs.value }}
           --non-interactive
           --no-wait
 
@@ -77,5 +88,5 @@ jobs:
         run: |
           echo "### Continuous Delivery — FocusMode" >> $GITHUB_STEP_SUMMARY
           echo "- **Plataforma:** Android" >> $GITHUB_STEP_SUMMARY
-          echo "- **Perfil:** \`${{ github.event.inputs.profile || 'preview' }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Perfil:** \`${{ steps.profile.outputs.value }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Status:** Build enfileirado na nuvem do Expo (acompanhe em https://expo.dev)." >> $GITHUB_STEP_SUMMARY
